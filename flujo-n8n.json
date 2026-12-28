@@ -1,0 +1,562 @@
+{
+  "name": "Cuotas de baloncesto a Telegram",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "n1",
+      "name": "Cada día a las 09:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "token_telegram",
+              "value": "TU_TOKEN_DE_TELEGRAM",
+              "type": "string"
+            },
+            {
+              "id": "a1",
+              "name": "chat_id",
+              "value": "TU_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "b2",
+              "name": "clave_odds_api",
+              "value": "TU_CLAVE_THE_ODDS_API",
+              "type": "string"
+            },
+            {
+              "id": "a8",
+              "name": "clave_api_sports",
+              "value": "TU_CLAVE_API_SPORTS",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "mis_casas",
+              "value": "Bet365",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "cuota_min",
+              "value": 1.1,
+              "type": "number"
+            },
+            {
+              "id": "a3",
+              "name": "cuota_max",
+              "value": 1.35,
+              "type": "number"
+            },
+            {
+              "id": "a4",
+              "name": "max_avisos",
+              "value": 15,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n2",
+      "name": "Configuración",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.the-odds-api.com/v4/sports",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "apiKey",
+              "value": "={{ $('Configuración').first().json.clave_odds_api }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "n3",
+      "name": "Buscar ligas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Se queda con las ligas de baloncesto que están en temporada.\nconst excluir = /preseason|all_star|summer/;\nconst ligas = JSON.parse($input.first().json.data)\n  .filter((l) => l.group === 'Basketball' && l.active && !l.has_outrights && !excluir.test(l.key));\nif (!ligas.length) throw new Error('La API no devuelve ninguna liga de baloncesto en temporada.');\nreturn ligas.map((l) => ({ json: { clave: l.key, liga: l.title } }));\n"
+      },
+      "id": "n4",
+      "name": "Ligas en temporada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.the-odds-api.com/v4/sports/{{ $json.clave }}/odds",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "apiKey",
+              "value": "={{ $('Configuración').first().json.clave_odds_api }}"
+            },
+            {
+              "name": "regions",
+              "value": "eu,us"
+            },
+            {
+              "name": "markets",
+              "value": "h2h"
+            },
+            {
+              "name": "oddsFormat",
+              "value": "decimal"
+            },
+            {
+              "name": "commenceTimeFrom",
+              "value": "={{ $now.toUTC().toFormat(\"yyyy-MM-dd'T'HH:mm:ss'Z'\") }}"
+            },
+            {
+              "name": "commenceTimeTo",
+              "value": "={{ $now.plus({ hours: 24 }).toUTC().toFormat(\"yyyy-MM-dd'T'HH:mm:ss'Z'\") }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1500
+            }
+          }
+        }
+      },
+      "id": "n5",
+      "name": "Cuotas de hoy",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Las próximas 24 horas caen entre hoy y mañana.\nreturn [0, 1].map((n) => ({ json: { fecha: $now.toUTC().plus({ days: n }).toFormat('yyyy-MM-dd') } }));\n"
+      },
+      "id": "m1",
+      "name": "Fechas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://v1.basketball.api-sports.io/games?date={{ $json.fecha }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-apisports-key",
+              "value": "={{ $('Configuración').first().json.clave_api_sports }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 6500
+            }
+          }
+        }
+      },
+      "id": "m2",
+      "name": "Calendario de España",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Partidos de ACB y Liga Femenina de las próximas 24 horas.\nconst LIGAS = { 117: ['acb', 'ACB'], 94: ['lf', 'Liga Femenina'] }; // números de liga en API-Sports\nconst ahora = Date.now(), limite = ahora + 864e5;\nconst partidos = $input.all().flatMap((i) => Array.isArray(i.json.response) ? i.json.response : [])\n  .filter((p) => LIGAS[p.league.id] && p.status?.short === 'NS')\n  .filter((p) => new Date(p.date) > ahora && new Date(p.date) < limite)\n  .map((p) => ({ ruta: `odds?game=${p.id}`, id: `as${p.id}`, clave: LIGAS[p.league.id][0], liga: LIGAS[p.league.id][1],\n    local: p.teams.home.name, visitante: p.teams.away.name, hora: p.date }));\nreturn (partidos.length ? partidos : [{ ruta: 'status' }]).map((json) => ({ json }));\n"
+      },
+      "id": "m3",
+      "name": "Partidos de España",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://v1.basketball.api-sports.io/{{ $json.ruta }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-apisports-key",
+              "value": "={{ $('Configuración').first().json.clave_api_sports }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 6500
+            }
+          }
+        }
+      },
+      "id": "m4",
+      "name": "Cuotas de España",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reúne los partidos con cuotas y decide qué resultados hay que descargar.\nconst ligas = $('Ligas en temporada').all().map((i) => i.json);\nconst registro = $getWorkflowStaticData('global').registro ?? { pendientes: {} };\nconst INTERCAMBIO = /betfair|matchbook|exchange/i; // cobran comisión aparte\nconst BASE = 'https://github.com/sportsdataverse/sportsdataverse-data/releases/download/';\nconst hoy = $now.setZone('Europe/Madrid');\nconst inicio = hoy.month >= 9 ? hoy.year : hoy.year - 1; // año en que empieza la temporada\nconst WIKI = (titulo) => 'https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content|timestamp' +\n  '&rvslots=main&format=json&formatversion=2&redirects=1&titles=' + encodeURIComponent(titulo);\nconst RESULTADOS = {\n  basketball_nba: `${BASE}espn_nba_schedules/nba_schedule_${inicio + 1}.csv`,\n  basketball_ncaab: `${BASE}espn_mens_college_basketball_schedules/mbb_schedule_${inicio + 1}.csv`,\n  basketball_wncaab: `${BASE}espn_womens_college_basketball_schedules/wbb_schedule_${inicio + 1}.csv`,\n  basketball_wnba: `${BASE}espn_wnba_schedules/wnba_schedule_${hoy.year}.csv`,\n  acb: WIKI(`${inicio}–${String(inicio + 1).slice(2)} ACB season`),\n  lf: WIKI(`${inicio}–${String(inicio + 1).slice(2)} Liga Femenina de Baloncesto`),\n  basketball_euroleague: `https://api-live.euroleague.net/v2/competitions/E/seasons/E${inicio}/games`,\n};\nconst media = (v) => v.reduce((s, x) => s + x, 0) / v.length;\nconst partidos = [], resumen = [], fallos = [];\n\nfunction anotar(partido, cuotas) {\n  const casas = cuotas.filter((c) => !INTERCAMBIO.test(c.clave));\n  if (!casas.length) return;\n  const mejor = (lado) => casas.reduce((x, y) => y[lado] > x[lado] ? y : x);\n  const h = mejor('h'), a = mejor('a');\n  partidos.push({ ...partido, mercado: media(cuotas.map((c) => (1 / c.h) / (1 / c.h + 1 / c.a))),\n    cuotas: { h: h.h, a: a.a }, casas: { h: h.casa, a: a.casa } });\n}\n\n// 1. The Odds API\n$('Cuotas de hoy').all().forEach((item, i) => {\n  const { clave, liga } = ligas[i];\n  let lista;\n  try { lista = JSON.parse(item.json.data); } catch { lista = null; }\n  if (!Array.isArray(lista)) { fallos.push(liga); return; }\n  if (lista.length) resumen.push({ liga, partidos: lista.length });\n  for (const p of lista) {\n    const cuotas = [];\n    for (const casa of p.bookmakers) {\n      const precios = casa.markets.find((m) => m.key === 'h2h')?.outcomes ?? [];\n      const h = precios.find((o) => o.name === p.home_team)?.price;\n      const a = precios.find((o) => o.name === p.away_team)?.price;\n      if (h > 1 && a > 1) cuotas.push({ casa: casa.title, clave: casa.key, h, a });\n    }\n    anotar({ id: p.id, clave, liga, local: p.home_team, visitante: p.away_team, hora: p.commence_time }, cuotas);\n  }\n});\n\n// 2. ACB y Liga Femenina, partido a partido\nconst espanoles = $('Partidos de España').all().map((i) => i.json);\nconst conError = (r) => r.error || (r.errors && Object.keys(r.errors).length > 0) || !r.response;\nif ($('Calendario de España').all().some((i) => conError(i.json))) fallos.push('ACB y Liga Femenina');\nconst cuenta = {};\n$('Cuotas de España').all().forEach((item, i) => {\n  const { ruta, ...p } = espanoles[i];\n  if (!p.id) return;\n  if (conError(item.json)) { if (!fallos.includes(p.liga)) fallos.push(p.liga); return; }\n  const cuotas = [];\n  for (const casa of item.json.response[0]?.bookmakers ?? []) {\n    const v = casa.bets.find((b) => b.name === 'Home/Away')?.values ?? []; // ganador, con prórroga\n    const h = Number(v.find((x) => x.value === 'Home')?.odd), a = Number(v.find((x) => x.value === 'Away')?.odd);\n    if (h > 1 && a > 1) cuotas.push({ casa: casa.name, clave: casa.name, h, a });\n  }\n  if (cuotas.length) cuenta[p.liga] = (cuenta[p.liga] ?? 0) + 1;\n  anotar(p, cuotas);\n});\nfor (const [liga, n] of Object.entries(cuenta)) resumen.push({ liga, partidos: n });\n\nconst claves = new Set([...partidos.map((p) => p.clave), ...Object.values(registro.pendientes).map((p) => p.clave)]);\nconst descargas = [...claves].filter((c) => RESULTADOS[c]).map((clave) => ({ clave, url: RESULTADOS[clave],\n  liga: ligas.find((l) => l.clave === clave)?.liga ?? { acb: 'ACB', lf: 'Liga Femenina' }[clave] ?? clave }));\nconst comun = { partidos, resumen, fallos };\n// El primer elemento lleva también los datos comunes.\nreturn descargas.length\n  ? descargas.map((d, i) => ({ json: { ...d, descargar: true, ...(i ? {} : comun) } }))\n  : [{ json: { descargar: false, ...comun } }];\n"
+      },
+      "id": "n6",
+      "name": "Preparar partidos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.descargar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n7",
+      "name": "¿Hacen falta resultados?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "n8n-baloncesto/1.0"
+            }
+          ]
+        },
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "id": "n8",
+      "name": "Resultados de la temporada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calcula la fuerza de cada equipo con los resultados de la temporada, la compara\n// con las cuotas del día y lleva la cuenta de los aciertos.\nconst cfg = $('Configuración').first().json;\nconst preparado = $('Preparar partidos').all().map((i) => i.json);\nconst { partidos, resumen, fallos } = preparado[0];\nconst descargas = $('Resultados de la temporada').isExecuted\n  ? $('Resultados de la temporada').all().map((i) => i.json) : [];\n\n// Ajustados con temporadas anteriores y comprobados con las siguientes.\nconst AJUSTES = {\n  basketball_nba: { ventaja: 2, paso: 0.04, desviacion: 15 },\n  basketball_ncaab: { ventaja: 3, paso: 0.06, desviacion: 12 },\n  basketball_wncaab: { ventaja: 3, paso: 0.06, desviacion: 11 },\n  basketball_wnba: { ventaja: 2, paso: 0.09, desviacion: 15 },\n  basketball_euroleague: { ventaja: 5, paso: 0.06, desviacion: 15 },\n};\n// ACB y Liga Femenina se calculan con la tabla de resultados completa, sin fechas.\nconst AJUSTES_TABLA = { acb: { ventaja: 4, freno: 2, desviacion: 13 }, lf: { ventaja: 4, freno: 2, desviacion: 15 } };\nconst MIN_PARTIDOS = 5;\nconst DIA = 864e5;\n\nfunction leerCsv(texto, columnas) {\n  const filas = [];\n  let indices = null, fila = [], ini = 0, i = 0;\n  const campo = (a, b) => texto[a] === '\"' ? texto.slice(a + 1, b - 1).replace(/\"\"/g, '\"') : texto.slice(a, b);\n  const cerrarFila = () => {\n    if (!indices) {\n      indices = columnas.map((c) => fila.indexOf(c));\n      const falta = columnas.filter((c, k) => indices[k] < 0);\n      if (falta.length) throw new Error('El archivo de resultados ha cambiado. Faltan: ' + falta.join(', '));\n    } else if (fila.length > 1) {\n      filas.push(Object.fromEntries(columnas.map((c, k) => [c, fila[indices[k]]])));\n    }\n    fila = [];\n  };\n  while (i <= texto.length) {\n    const c = texto[i];\n    if (c === '\"') {\n      i++;\n      while (i < texto.length && !(texto[i] === '\"' && texto[i + 1] !== '\"')) i += texto[i] === '\"' ? 2 : 1;\n      i++;\n    } else if (c === ',' || c === '\\n' || i === texto.length) {\n      let fin = i;\n      if (c === '\\n' && texto[i - 1] === '\\r') fin--;\n      fila.push(campo(ini, fin));\n      if (c !== ',') cerrarFila();\n      ini = ++i;\n    } else i++;\n  }\n  return filas;\n}\n\nfunction normalizar(nombre) {\n  return nombre.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()\n    .replace(/&/g, ' and ').replace(/^los angeles /, 'la ').replace(/['’.]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()\n    .split(' ').map((t, i) => t === 'st' ? (i ? 'state' : 'saint') : t).join(' ');\n}\n\n// Probabilidad acumulada de la normal (aproximación de Abramowitz y Stegun)\nfunction normal(z) {\n  const t = 1 / (1 + 0.2316419 * Math.abs(z));\n  const cola = Math.exp(-z * z / 2) * 0.3989423 * t *\n    (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));\n  return z > 0 ? 1 - cola : cola;\n}\n\n// 1. Resultados, con el mismo formato para todas las ligas\nfunction leerEspn(texto) {\n  const lado = (p, l) => ({ id: p[l + '_id'], nombre: p[l + '_display_name'], lugar: p[l + '_location'],\n    apodo: p[l + '_name'], puntos: Number(p[l + '_score']) });\n  return leerCsv(texto, ['id', 'date', 'neutral_site', 'status_type_completed', 'home_id', 'away_id',\n    'home_display_name', 'away_display_name', 'home_location', 'away_location', 'home_name', 'away_name',\n    'home_score', 'away_score'])\n    .filter((p) => p.status_type_completed.toLowerCase() === 'true')\n    .map((p) => ({ id: p.id, fecha: p.date, neutral: p.neutral_site.toLowerCase() === 'true',\n      h: lado(p, 'home'), a: lado(p, 'away') }));\n}\nfunction leerEuroliga(texto) {\n  const lado = (x) => ({ id: x.club.code, nombre: x.club.name, corto: x.club.abbreviatedName ?? x.club.name,\n    puntos: Number(x.score) });\n  return JSON.parse(texto).data.filter((p) => p.played === true && p.local?.club && p.road?.club)\n    .map((p) => ({ id: p.identifier, fecha: p.utcDate, neutral: p.isNeutralVenue === true,\n      h: lado(p.local), a: lado(p.road) }));\n}\n\n// Los clubes europeos cambian de patrocinador: se comparan las palabras del nombre.\nconst VACIAS = new Set(['bc', 'fc', 'kk', 'sk', 'as', 'bk', 'basket', 'basketball', 'club', 'de', 'the',\n  'cb', 'cab', 'w', 'women', 'womens', 'team', 'baloncesto', 'basquet', 'nowrap']);\nconst ALIAS = [[/red star/, 'crvena zvezda'], [/\\bmilan\\b/, 'milano'], [/munchen/, 'munich'], [/piraeus/, ''], [/tenerife/, 'canarias'],\n  [/gipuzkoa/, 'euskotren']];\nconst palabras = (nombre) => {\n  let n = normalizar(nombre);\n  for (const [de, a] of ALIAS) n = n.replace(de, a);\n  return [...new Set(n.split(' ').filter((t) => t && !VACIAS.has(t)))];\n};\n\nfunction buscadorPorPalabras(lista) {\n  const veces = {};\n  lista.forEach((e) => e.palabras.forEach((t) => { veces[t] = (veces[t] ?? 0) + 1; }));\n  return (nombre) => {\n    // Hace falta alguna palabra que solo tenga un club. Si hay empate, no se elige ninguno.\n    const mias = palabras(nombre);\n    const nota = lista.map((e) => ({ e, s: mias.reduce((s, t) => s + (e.palabras.includes(t) ? 1 / veces[t] : 0), 0) }))\n      .sort((x, y) => y.s - x.s);\n    return nota[0]?.s >= 1 && nota[0].s > (nota[1]?.s ?? 0) + 0.01 ? nota[0].e : undefined;\n  };\n}\n\n// Tabla de resultados de Wikipedia: una fila por equipo local y una columna por visitante\nfunction crearModeloTabla(texto, ajuste) {\n  const revision = JSON.parse(texto).query.pages[0].revisions[0];\n  const wiki = revision.slots.main.content;\n  const equipo = {}; // los nombres pueden salir dos veces: en la clasificación y en la tabla\n  for (const [, codigo, nombre] of wiki.matchAll(/\\|\\s*name_([^=|\\s]+)\\s*=([^\\n]*)/g)) {\n    const e = equipo[codigo] ??= { palabras: [], n: 0, fuerza: 0 };\n    e.palabras = [...new Set([...e.palabras, ...palabras(nombre.replace(/[[\\]{}|#]/g, ' '))])];\n  }\n  const lista = Object.values(equipo);\n  const jugados = [...wiki.matchAll(/\\|\\s*match_([^_=|\\s]+)_([^_=|\\s]+)\\s*=[^\\n]*?(\\d{2,3})\\s*[–-]\\s*(\\d{2,3})/g)]\n    .map((m) => ({ h: equipo[m[1]], a: equipo[m[2]], margen: m[3] - m[4] })).filter((p) => p.h && p.a);\n  if (!jugados.length) throw new Error('Tabla vacía');\n  jugados.forEach((p) => { p.h.n++; p.a.n++; });\n  // Fuerza que mejor explica todos los márgenes, acercada a cero por el freno\n  for (let vuelta = 0; vuelta < 300; vuelta++) {\n    for (const e of lista) {\n      let suma = 0;\n      for (const p of jugados) {\n        const margen = Math.max(-35, Math.min(35, p.margen)) - ajuste.ventaja;\n        if (p.h === e) suma += margen + p.a.fuerza;\n        if (p.a === e) suma += p.h.fuerza - margen;\n      }\n      e.fuerza = suma / (e.n + ajuste.freno);\n    }\n  }\n  const buscar = buscadorPorPalabras(lista);\n  return {\n    ultimo: revision.timestamp,\n    probLocal(local, visitante) {\n      const h = buscar(local), a = buscar(visitante);\n      if (!h || !a || h === a || h.n < MIN_PARTIDOS || a.n < MIN_PARTIDOS) return null;\n      return normal((h.fuerza - a.fuerza + ajuste.ventaja) / ajuste.desviacion);\n    },\n    ganoLocal(p) {\n      const h = buscar(p.local), a = buscar(p.visitante);\n      const j = jugados.find((x) => x.h === h && x.a === a);\n      return j ? j.margen > 0 : null;\n    },\n  };\n}\n\nfunction crearModelo(jugados, ajuste, europa) {\n  const vistos = new Set(), equipos = new Map();\n  jugados = jugados.filter((p) => p.h.puntos !== p.a.puntos && !vistos.has(p.id) && vistos.add(p.id))\n    .sort((x, y) => x.fecha.localeCompare(y.fecha));\n  const equipo = (e) => {\n    if (!equipos.has(e.id)) {\n      equipos.set(e.id, { id: e.id, nombre: normalizar(e.nombre), lugar: normalizar(e.lugar ?? ''),\n        apodo: normalizar(e.apodo ?? '').split(' '),\n        palabras: europa ? palabras(`${e.nombre} ${e.corto}`) : [], fuerza: 0, n: 0 });\n    }\n    return equipos.get(e.id);\n  };\n  for (const p of jugados) {\n    const h = equipo(p.h), a = equipo(p.a);\n    const esperado = h.fuerza - a.fuerza + (p.neutral ? 0 : ajuste.ventaja);\n    const margen = Math.max(-35, Math.min(35, p.h.puntos - p.a.puntos));\n    const paso = (t) => Math.max(ajuste.paso, 0.5 / (1 + 0.35 * t.n));\n    const error = margen - esperado, ph = paso(h), pa = paso(a);\n    h.fuerza += ph * error; a.fuerza -= pa * error;\n    h.n++; a.n++;\n  }\n  const lista = [...equipos.values()];\n  const porPalabras = buscadorPorPalabras(lista);\n  const buscar = (nombre) => {\n    const n = normalizar(nombre);\n    const exacto = lista.find((e) => e.nombre === n);\n    if (exacto) return exacto;\n    if (europa) return porPalabras(nombre);\n    // Mismo lugar y alguna palabra del apodo en común (\"Lady Braves\" y \"Braves\")\n    return lista.filter((e) => n.startsWith(e.lugar + ' ') &&\n        n.slice(e.lugar.length + 1).split(' ').some((t) => e.apodo.includes(t)))\n      .sort((x, y) => y.lugar.length - x.lugar.length)[0];\n  };\n  return {\n    ultimo: jugados.at(-1)?.fecha ?? null,\n    probLocal(local, visitante) {\n      const h = buscar(local), a = buscar(visitante);\n      if (!h || !a || h === a || h.n < MIN_PARTIDOS || a.n < MIN_PARTIDOS) return null;\n      return normal((h.fuerza - a.fuerza + ajuste.ventaja) / ajuste.desviacion);\n    },\n    ganoLocal(p) {\n      const h = buscar(p.local), a = buscar(p.visitante);\n      if (!h || !a) return null;\n      const cerca = jugados.filter((j) => Math.abs(new Date(j.fecha) - new Date(p.hora)) < 1.5 * DIA);\n      const j = cerca.find((x) => x.h.id === h.id && x.a.id === a.id);\n      if (j) return j.h.puntos > j.a.puntos;\n      const alReves = cerca.find((x) => x.h.id === a.id && x.a.id === h.id); // campo neutral\n      return alReves ? alReves.a.puntos > alReves.h.puntos : null;\n    },\n  };\n}\n\nconst memoria = $getWorkflowStaticData('global');\nconst copias = memoria.copias ??= {}; // última tabla buena de Wikipedia, por si un día no responde\nconst modelos = {}, avisos = [];\ndescargas.forEach((d, i) => {\n  const { clave, liga } = preparado[i];\n  const europa = clave === 'basketball_euroleague';\n  try {\n    const tabla = AJUSTES_TABLA[clave];\n    const datos = tabla && !d.data?.includes('match_') ? copias[clave] : d.data;\n    if (tabla) copias[clave] = datos;\n    const m = modelos[clave] = tabla ? crearModeloTabla(datos, tabla)\n      : crearModelo((europa ? leerEuroliga : leerEspn)(d.data), AJUSTES[clave], europa);\n    if (!m.ultimo || Date.now() - new Date(m.ultimo) > 7 * DIA) {\n      avisos.push(`Los resultados de ${liga} llevan más de una semana sin actualizarse.`);\n    }\n  } catch {\n    avisos.push(`No pude leer los resultados de ${liga}.`);\n  }\n});\n\n// 2. Registro: se guarda cada pronóstico y se comprueba cuando el partido ha terminado.\n// n8n solo conserva estos datos en las ejecuciones automáticas, no en las manuales.\nconst reg = memoria.registro ?? { n: 0, errorModelo: 0, errorMercado: 0,\n  viables: { n: 0, aciertos: 0, balance: 0 }, pendientes: {} };\nconst minima = (prob) => Math.ceil(100 / prob) / 100;\nconst probLado = (p, lado, clave) => lado === 'h' ? p[clave] : 1 - p[clave];\n// La más baja de las dos: el modelo puede descartar una apuesta, nunca rebajar la cuota del mercado.\nconst prudente = (p, lado) => Math.min(probLado(p, lado, 'mercado'), probLado(p, lado, 'modelo'));\nconst perdida = (prob, gano) => -Math.log(Math.max(1e-4, gano ? prob : 1 - prob));\n\nfor (const [id, p] of Object.entries(reg.pendientes)) {\n  const edad = Date.now() - new Date(p.hora);\n  if (edad < DIA / 8) continue;\n  const gano = modelos[p.clave]?.ganoLocal(p) ?? null;\n  if (gano === null) {\n    if (edad > 14 * DIA) delete reg.pendientes[id]; // aplazado o sin resultado\n    continue;\n  }\n  reg.n++;\n  reg.errorModelo += perdida(p.modelo, gano);\n  reg.errorMercado += perdida(p.mercado, gano);\n  for (const lado of p.viables) {\n    const acierto = (lado === 'h') === gano;\n    reg.viables.n++;\n    reg.viables.aciertos += acierto ? 1 : 0;\n    reg.viables.balance += acierto ? p.cuotas[lado] - 1 : -1;\n  }\n  delete reg.pendientes[id];\n}\n\n// 3. Favoritos de hoy dentro del rango\nconst opciones = [];\nfor (const p of partidos) {\n  p.modelo = modelos[p.clave]?.probLocal(p.local, p.visitante) ?? null;\n  const viables = [];\n  for (const lado of ['h', 'a']) {\n    const cuota = p.cuotas[lado];\n    if (cuota < cfg.cuota_min || cuota > cfg.cuota_max) continue;\n    const prob = p.modelo === null ? probLado(p, lado, 'mercado') : prudente(p, lado);\n    if (p.modelo !== null && cuota >= minima(prob)) viables.push(lado);\n    opciones.push({ ...p, lado, cuota, casa: p.casas[lado], prob, valor: prob * cuota,\n      mercadoLado: probLado(p, lado, 'mercado'), modeloLado: p.modelo === null ? null : probLado(p, lado, 'modelo') });\n  }\n  if (p.modelo !== null && !reg.pendientes[p.id] && new Date(p.hora) > Date.now()) {\n    const { clave, local, visitante, hora, mercado, modelo, cuotas } = p;\n    reg.pendientes[p.id] = { clave, local, visitante, hora, mercado, modelo, cuotas, viables };\n  }\n}\nmemoria.registro = reg;\nopciones.sort((x, y) => y.valor - x.valor);\n\n// 4. Mensaje\nconst esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst pct = (x) => (100 * x).toFixed(1).replace('.', ',') + ' %';\nconst num = (x) => x.toFixed(2).replace('.', ',');\nconst hora = (iso) => new Date(iso).toLocaleString('es-ES',\n  { timeZone: 'Europe/Madrid', weekday: 'short', hour: '2-digit', minute: '2-digit' });\nconst cabecera = [`🏀 <b>Baloncesto, cuotas ${num(cfg.cuota_min)}-${num(cfg.cuota_max)}</b>`, resumen.length\n  ? 'Revisado: ' + resumen.map((r) => `${esc(r.liga)} (${r.partidos})`).join(', ')\n  : 'No hay partidos con cuotas en las próximas 24 horas.'];\nif (resumen.length && !opciones.length) cabecera.push('', 'Hoy no hay ningún favorito en ese rango.');\n\nconst pie = ['', `📒 Registro: ${reg.n} partidos comprobados, ${Object.keys(reg.pendientes).length} pendientes.`];\nconst NECESARIOS = 300;\nif (reg.n >= NECESARIOS) {\n  const dif = (reg.errorMercado - reg.errorModelo) / reg.n;\n  pie.push(Math.abs(dif) < 0.005 ? 'De momento, el modelo y las casas aciertan casi igual.'\n    : dif > 0 ? 'De momento, el modelo acierta más que las casas.' : 'De momento, las casas aciertan más que el modelo.');\n}\nif (reg.viables.n) {\n  const { n, aciertos, balance } = reg.viables;\n  pie.push(`Cuotas viables: ${aciertos} de ${n} acertadas. Con 1 € en cada una: ${balance < 0 ? '-' : '+'}${num(Math.abs(balance))} €.`);\n}\nif (fallos.length) avisos.push(`No pude leer las cuotas de ${fallos.join(', ')}.`);\nif (avisos.length) pie.push('', ...avisos.map((a) => '⚠️ ' + esc(a)));\n\nconst bloques = [];\nlet largo = [...cabecera, ...pie].join('\\n').length;\nfor (const o of opciones.slice(0, cfg.max_avisos)) {\n  const bloque = ['', `<b>Gana ${esc(o.lado === 'h' ? o.local : o.visitante)}</b> (${esc(o.liga)})`,\n    `${esc(o.visitante)} en ${esc(o.local)}, ${hora(o.hora)}`,\n    `👉 Solo si ${esc(cfg.mis_casas)} paga <b>${num(minima(o.prob))}</b> o más`,\n    `Mercado ${pct(o.mercadoLado)} | ` + (o.modeloLado === null ? '⚪ sin modelo, menos fiable' : `modelo ${pct(o.modeloLado)}`),\n    `Referencia: ${num(o.cuota)} en ${esc(o.casa)}`].join('\\n');\n  if (largo + bloque.length > 3900) break; // Telegram admite 4096 caracteres\n  largo += bloque.length + 1;\n  bloques.push(bloque);\n}\nif (opciones.length > bloques.length) bloques.push('', `Hay ${opciones.length - bloques.length} más con peor valor.`);\nreturn [{ json: { mensaje: [...cabecera, ...bloques, ...pie].join('\\n') } }];\n"
+      },
+      "id": "n9",
+      "name": "Preparar mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $('Configuración').first().json.token_telegram }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $('Configuración').first().json.chat_id, text: $json.mensaje, parse_mode: 'HTML' }) }}",
+        "options": {}
+      },
+      "id": "n10",
+      "name": "Enviar a Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Cada día a las 09:30": {
+      "main": [
+        [
+          {
+            "node": "Configuración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuración": {
+      "main": [
+        [
+          {
+            "node": "Buscar ligas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar ligas": {
+      "main": [
+        [
+          {
+            "node": "Ligas en temporada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ligas en temporada": {
+      "main": [
+        [
+          {
+            "node": "Cuotas de hoy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cuotas de hoy": {
+      "main": [
+        [
+          {
+            "node": "Fechas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fechas": {
+      "main": [
+        [
+          {
+            "node": "Calendario de España",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calendario de España": {
+      "main": [
+        [
+          {
+            "node": "Partidos de España",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Partidos de España": {
+      "main": [
+        [
+          {
+            "node": "Cuotas de España",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cuotas de España": {
+      "main": [
+        [
+          {
+            "node": "Preparar partidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar partidos": {
+      "main": [
+        [
+          {
+            "node": "¿Hacen falta resultados?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hacen falta resultados?": {
+      "main": [
+        [
+          {
+            "node": "Resultados de la temporada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultados de la temporada": {
+      "main": [
+        [
+          {
+            "node": "Preparar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar mensaje": {
+      "main": [
+        [
+          {
+            "node": "Enviar a Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Madrid"
+  },
+  "pinData": {},
+  "active": false
+}
